@@ -1,0 +1,3 @@
+protocol ApplicationLifecycleServiceProtocol {
+    func quit()
+}
