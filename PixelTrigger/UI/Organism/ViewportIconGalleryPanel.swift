@@ -1,0 +1,76 @@
+import CoreGraphics
+import SwiftUI
+
+struct ViewportIconGalleryPanel: View {
+    let viewportTitle: String
+    let viewportImage: CGImage?
+    let viewportPlaceholder: String?
+    let isViewportLocked: Bool
+    let onViewportTapped: () -> Void
+
+    let capturedIcons: [CapturedIcon]
+    let iconSide: CGFloat
+    let recordingIconID: String?
+    let matchedIconID: String?
+    let recordingPlaceholder: String
+    let isAddEnabled: Bool
+    let isIconsLocked: Bool
+    let onAddTapped: () -> Void
+    let onIconTapped: (String) -> Void
+    let onIconRightClicked: (String) -> Void
+    let onIconDeleted: (String) -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: RootLayoutMetrics.previewRowSpacing) {
+            CapturePreviewPane(
+                title: viewportTitle,
+                image: viewportImage,
+                placeholder: viewportPlaceholder,
+                side: RootLayoutMetrics.previewBoxSide,
+                isEnabled: !isViewportLocked,
+                onTap: onViewportTapped
+            )
+            VStack(alignment: .leading, spacing: 6) {
+                Text(" ")
+                    .font(.caption)
+                    .opacity(0)
+                IconGalleryPanel(
+                    capturedIcons: capturedIcons,
+                    iconSide: iconSide,
+                    recordingIconID: recordingIconID,
+                    matchedIconID: matchedIconID,
+                    recordingPlaceholder: recordingPlaceholder,
+                    isAddEnabled: isAddEnabled,
+                    isLocked: isIconsLocked,
+                    onAddTapped: onAddTapped,
+                    onIconTapped: onIconTapped,
+                    onIconRightClicked: onIconRightClicked,
+                    onIconDeleted: onIconDeleted
+                )
+                .frame(width: RootLayoutMetrics.iconGalleryRowWidth, alignment: .leading)
+            }
+        }
+    }
+}
+
+#Preview {
+    ViewportIconGalleryPanel(
+        viewportTitle: "Viewport",
+        viewportImage: nil,
+        viewportPlaceholder: "Select…",
+        isViewportLocked: false,
+        onViewportTapped: {},
+        capturedIcons: [],
+        iconSide: RootLayoutMetrics.iconTileSide,
+        recordingIconID: nil,
+        matchedIconID: nil,
+        recordingPlaceholder: "…",
+        isAddEnabled: true,
+        isIconsLocked: false,
+        onAddTapped: {},
+        onIconTapped: { _ in },
+        onIconRightClicked: { _ in },
+        onIconDeleted: { _ in }
+    )
+    .padding()
+}
