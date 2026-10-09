@@ -14,6 +14,7 @@ final class RootViewModel: ObservableObject {
     private let iconMatchService: IconMatchServiceProtocol
     private let configFileService: ConfigFileServiceProtocol
     private let displayPickerService: DisplayPickerServiceProtocol
+    private let displayPreviewStreamService: DisplayPreviewStreamServiceProtocol
     private let permissionsService: PermissionsServiceProtocol
 
     private let screenCaptureStreamServiceFactory: () -> ScreenCaptureStreamServiceProtocol
@@ -33,6 +34,7 @@ final class RootViewModel: ObservableObject {
         iconMatchService: IconMatchServiceProtocol = CapturedIconMatchService(),
         configFileService: ConfigFileServiceProtocol = NSPanelConfigFileService(),
         displayPickerService: DisplayPickerServiceProtocol = SCKitDisplayPickerService(),
+        displayPreviewStreamService: DisplayPreviewStreamServiceProtocol = SCKitDisplayPreviewStreamService(),
         permissionsService: PermissionsServiceProtocol = SystemPermissionsService()
     ) {
         self.state = Self.applyingSavedSettings(to: state, from: settingsPersistenceService)
@@ -46,15 +48,18 @@ final class RootViewModel: ObservableObject {
         self.iconMatchService = iconMatchService
         self.configFileService = configFileService
         self.displayPickerService = displayPickerService
+        self.displayPreviewStreamService = displayPreviewStreamService
         self.permissionsService = permissionsService
 
+        refreshPermissionStatus()
         for block in self.state.blocks {
             if let region = block.captureRegion {
                 startViewportStreaming(for: block.id, region: region)
             }
         }
-        refreshAvailableDisplays()
-        refreshPermissionStatus()
+        if self.state.isScreenRecordingAuthorized {
+            refreshAvailableDisplays(includingPreviews: false)
+        }
     }
 
     private static func applyingSavedSettings(
@@ -170,21 +175,44 @@ final class RootViewModel: ObservableObject {
                 guard let self,
                       let index = self.state.blocks.firstIndex(where: { $0.id == blockID }),
                       self.state.blocks[index].captureRegion == region else { return }
-                self.state.blocks[index].captureErrorMessage = (error as? ScreenCaptureStreamError == .displayNotFound)
-                    ? RootConstants.displayNotFoundMessage
-                    : RootConstants.screenRecordingPermissionNeeded
+                self.state.blocks[index].captureErrorMessage = Self.captureErrorMessage(for: error)
                 self.state.blocks[index].matchedIconID = nil
                 self.state.blocks[index].activeKeyCombo = nil
             }
         )
     }
 
-    func refreshAvailableDisplays() {
+    private static func captureErrorMessage(for error: Error) -> String {
+        switch error as? ScreenCaptureStreamError {
+        case .displayNotFound:
+            return RootConstants.displayNotFoundMessage
+        case .interrupted:
+            return RootConstants.captureInterruptedMessage
+        case .notAuthorized, .none:
+            return RootConstants.screenRecordingPermissionNeeded
+        }
+    }
+
+    func refreshAvailableDisplays(includingPreviews: Bool = true) {
         Task { [weak self] in
             guard let self else { return }
-            guard let displays = try? await self.displayPickerService.listDisplays() else { return }
+            guard let displays = try? await self.displayPickerService.listDisplays(
+                includingPreviews: includingPreviews
+            ) else { return }
             self.state.availableDisplays = displays
         }
+    }
+
+    func beginDisplayPreviews() {
+        refreshAvailableDisplays(includingPreviews: false)
+        displayPreviewStreamService.startStreaming { [weak self] displayID, image in
+            self?.state.displayPreviewImages[displayID] = image
+        }
+    }
+
+    func endDisplayPreviews() {
+        displayPreviewStreamService.stopStreaming()
+        state.displayPreviewImages = [:]
     }
 
     func refreshPermissionStatus() {
@@ -363,7 +391,7 @@ final class RootViewModel: ObservableObject {
     }
 
     private func startAutoClicking() {
-        refreshAllViewportStreams()
+        restartFailedViewportStreams()
         state.isAutoClicking = true
         for block in state.blocks {
             startAutoClickEngine(for: block.id)
@@ -382,12 +410,12 @@ final class RootViewModel: ObservableObject {
         for block in state.blocks {
             autoClickEnginesByBlockID[block.id]?.stop()
         }
-        refreshAllViewportStreams()
+        restartFailedViewportStreams()
     }
 
-    private func refreshAllViewportStreams() {
+    private func restartFailedViewportStreams() {
         for block in state.blocks {
-            guard let region = block.captureRegion else { continue }
+            guard let region = block.captureRegion, block.captureErrorMessage != nil else { continue }
             startViewportStreaming(for: block.id, region: region)
         }
     }

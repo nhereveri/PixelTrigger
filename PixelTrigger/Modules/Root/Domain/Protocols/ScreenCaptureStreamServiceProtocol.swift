@@ -2,6 +2,8 @@ import CoreGraphics
 
 enum ScreenCaptureStreamError: Error, Equatable {
     case displayNotFound
+    case notAuthorized
+    case interrupted
 }
 
 protocol ScreenCaptureStreamServiceProtocol {

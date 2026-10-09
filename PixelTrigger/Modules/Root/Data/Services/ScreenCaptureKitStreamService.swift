@@ -1,8 +1,19 @@
 import CoreGraphics
+import CoreMedia
+import CoreVideo
+import Dispatch
 import ScreenCaptureKit
+import VideoToolbox
 
 final class ScreenCaptureKitStreamService: ScreenCaptureStreamServiceProtocol {
-    private var pollingTask: Task<Void, Never>?
+    private var supervisorTask: Task<Void, Never>?
+    private var activityToken: NSObjectProtocol?
+
+    deinit {
+        if let activityToken {
+            ProcessInfo.processInfo.endActivity(activityToken)
+        }
+    }
 
     func startStreaming(
         region: CaptureRegion,
@@ -10,58 +21,165 @@ final class ScreenCaptureKitStreamService: ScreenCaptureStreamServiceProtocol {
         onError: @escaping @MainActor (Error) -> Void
     ) {
         stopStreaming()
-        pollingTask = Task {
-            await Self.poll(region: region, onFrame: onFrame, onError: onError)
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "Live screen region capture"
+        )
+        supervisorTask = Task {
+            await Self.supervise(region: region, onFrame: onFrame, onError: onError)
         }
     }
 
     func stopStreaming() {
-        pollingTask?.cancel()
-        pollingTask = nil
+        supervisorTask?.cancel()
+        supervisorTask = nil
+        if let activityToken {
+            ProcessInfo.processInfo.endActivity(activityToken)
+            self.activityToken = nil
+        }
     }
 
-    private nonisolated static func poll(
+    private nonisolated static func supervise(
         region: CaptureRegion,
         onFrame: @escaping @MainActor (CGImage) -> Void,
         onError: @escaping @MainActor (Error) -> Void
     ) async {
+        var retryMilliseconds = 250
         while !Task.isCancelled {
             do {
-                let content = try await SCShareableContent.excludingDesktopWindows(
-                    false,
-                    onScreenWindowsOnly: true
-                )
-                let matchedDisplay = content.displays.first(where: { $0.displayID == region.displayID })
-                let fallbackDisplay = content.displays.count == 1 ? content.displays.first : nil
-                guard let display = matchedDisplay ?? fallbackDisplay else {
-                    throw ScreenCaptureStreamError.displayNotFound
-                }
-
-                let filter = SCContentFilter(display: display, excludingWindows: [])
-                let configuration = SCStreamConfiguration()
-                let side = max(Int(region.side.rounded()), 1)
-                configuration.sourceRect = CGRect(
-                    x: region.originX,
-                    y: region.originY,
-                    width: region.side,
-                    height: region.side
-                )
-                configuration.width = side
-                configuration.height = side
-                configuration.showsCursor = false
-
-                while !Task.isCancelled {
-                    let image = try await SCScreenshotManager.captureImage(
-                        contentFilter: filter,
-                        configuration: configuration
-                    )
-                    await onFrame(image)
-                    try? await Task.sleep(for: .milliseconds(20))
-                }
+                try await runStream(region: region, onFrame: onFrame)
+                return
             } catch {
-                await onError(error)
-                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                let isAuthorized = CGPreflightScreenCaptureAccess()
+                await onError(isAuthorized ? error : ScreenCaptureStreamError.notAuthorized)
+                retryMilliseconds = isAuthorized ? min(retryMilliseconds * 2, 10_000) : 30_000
+                try? await Task.sleep(for: .milliseconds(retryMilliseconds))
             }
         }
+    }
+
+    private nonisolated static func runStream(
+        region: CaptureRegion,
+        onFrame: @escaping @MainActor (CGImage) -> Void
+    ) async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(
+            true,
+            onScreenWindowsOnly: true
+        )
+        let matchedDisplay = content.displays.first(where: { $0.displayID == region.displayID })
+        let fallbackDisplay = content.displays.count == 1 ? content.displays.first : nil
+        guard let display = matchedDisplay ?? fallbackDisplay else {
+            throw ScreenCaptureStreamError.displayNotFound
+        }
+
+        let side = max(Int(region.side.rounded()), 1)
+        let configuration = SCStreamConfiguration()
+        configuration.sourceRect = CGRect(
+            x: region.originX,
+            y: region.originY,
+            width: region.side,
+            height: region.side
+        )
+        configuration.width = side
+        configuration.height = side
+        configuration.showsCursor = false
+        configuration.capturesAudio = false
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        configuration.colorSpaceName = CGColorSpace.sRGB
+        configuration.queueDepth = 3
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 50)
+
+        let output = ScreenCaptureStreamOutput()
+        let stream = SCStream(
+            filter: SCContentFilter(display: display, excludingWindows: []),
+            configuration: configuration,
+            delegate: output
+        )
+        try stream.addStreamOutput(
+            output,
+            type: .screen,
+            sampleHandlerQueue: DispatchQueue(
+                label: "cl.hereveri.PixelTrigger.capture",
+                qos: .userInitiated
+            )
+        )
+        try await stream.startCapture()
+
+        var failure: (any Error)?
+        for await event in output.events {
+            switch event {
+            case .frame(let image):
+                await onFrame(image)
+            case .failure(let error):
+                failure = error
+            }
+            if failure != nil { break }
+        }
+        stream.stopCapture { _ in }
+        output.finish()
+
+        if let failure {
+            throw failure
+        }
+        if !Task.isCancelled {
+            throw ScreenCaptureStreamError.interrupted
+        }
+    }
+}
+
+enum ScreenCaptureStreamEvent: @unchecked Sendable {
+    case frame(CGImage)
+    case failure(any Error)
+}
+
+final class ScreenCaptureStreamOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+    let events: AsyncStream<ScreenCaptureStreamEvent>
+    private let continuation: AsyncStream<ScreenCaptureStreamEvent>.Continuation
+
+    nonisolated override init() {
+        var storedContinuation: AsyncStream<ScreenCaptureStreamEvent>.Continuation?
+        events = AsyncStream(bufferingPolicy: .bufferingNewest(4)) { storedContinuation = $0 }
+        continuation = storedContinuation!
+        super.init()
+    }
+
+    deinit {
+        continuation.finish()
+    }
+
+    nonisolated func finish() {
+        continuation.finish()
+    }
+
+    nonisolated func stream(
+        _ stream: SCStream,
+        didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
+        of type: SCStreamOutputType
+    ) {
+        guard type == .screen, let image = Self.image(from: sampleBuffer) else { return }
+        continuation.yield(.frame(image))
+    }
+
+    nonisolated func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        continuation.yield(.failure(error))
+        continuation.finish()
+    }
+
+    private nonisolated static func image(from sampleBuffer: CMSampleBuffer) -> CGImage? {
+        guard sampleBuffer.isValid,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(
+                sampleBuffer,
+                createIfNecessary: false
+              ) as? [[SCStreamFrameInfo: Any]],
+              let statusValue = attachments.first?[.status] as? Int,
+              let status = SCFrameStatus(rawValue: statusValue),
+              status == .complete,
+              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
+        var image: CGImage?
+        guard VTCreateCGImageFromCVPixelBuffer(pixelBuffer, options: nil, imageOut: &image) == noErr else {
+            return nil
+        }
+        return image
     }
 }

@@ -1,3 +1,3 @@
 protocol DisplayPickerServiceProtocol {
-    func listDisplays() async throws -> [DisplayOption]
+    func listDisplays(includingPreviews: Bool) async throws -> [DisplayOption]
 }

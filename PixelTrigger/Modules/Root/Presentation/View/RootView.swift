@@ -88,6 +88,7 @@ struct RootView: View {
                         },
                         displayPickerLabel: RootConstants.displayPickerLabel,
                         availableDisplays: viewModel.state.availableDisplays,
+                        displayPreviewImages: viewModel.state.displayPreviewImages,
                         selectedDisplayID: block.captureRegion?.displayID,
                         hasCaptureRegion: block.captureRegion != nil,
                         noRegionPlaceholder: RootConstants.displayPickerNoRegionPlaceholder,
@@ -97,7 +98,13 @@ struct RootView: View {
                             viewModel?.reassignDisplay(displayID, for: block.id)
                         },
                         onRefreshDisplays: { [weak viewModel] in
-                            viewModel?.refreshAvailableDisplays()
+                            viewModel?.refreshAvailableDisplays(includingPreviews: false)
+                        },
+                        onDisplayPickerPresented: { [weak viewModel] in
+                            viewModel?.beginDisplayPreviews()
+                        },
+                        onDisplayPickerDismissed: { [weak viewModel] in
+                            viewModel?.endDisplayPreviews()
                         },
                         viewportTitle: RootConstants.viewportTitle,
                         viewportImage: block.viewportPreviewImage,

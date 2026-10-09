@@ -10,6 +10,7 @@ struct AutoClickBlockPanel: View {
 
     let displayPickerLabel: String
     let availableDisplays: [DisplayOption]
+    let displayPreviewImages: [CGDirectDisplayID: CGImage]
     let selectedDisplayID: CGDirectDisplayID?
     let hasCaptureRegion: Bool
     let noRegionPlaceholder: String
@@ -17,6 +18,8 @@ struct AutoClickBlockPanel: View {
     let refreshDisplaysLabel: String
     let onDisplaySelected: (CGDirectDisplayID) -> Void
     let onRefreshDisplays: () -> Void
+    let onDisplayPickerPresented: () -> Void
+    let onDisplayPickerDismissed: () -> Void
 
     let viewportTitle: String
     let viewportImage: CGImage?
@@ -56,6 +59,7 @@ struct AutoClickBlockPanel: View {
                 DisplayPickerRow(
                     label: displayPickerLabel,
                     displays: availableDisplays,
+                    livePreviews: displayPreviewImages,
                     selectedDisplayID: selectedDisplayID,
                     hasRegion: hasCaptureRegion,
                     noRegionPlaceholder: noRegionPlaceholder,
@@ -63,7 +67,9 @@ struct AutoClickBlockPanel: View {
                     refreshLabel: refreshDisplaysLabel,
                     isEnabled: hasCaptureRegion,
                     onSelect: onDisplaySelected,
-                    onRefresh: onRefreshDisplays
+                    onRefresh: onRefreshDisplays,
+                    onPresented: onDisplayPickerPresented,
+                    onDismissed: onDisplayPickerDismissed
                 )
             }
             ViewportIconGalleryPanel(
@@ -120,6 +126,7 @@ private struct AutoClickBlockPanelPreviewContainer: View {
             onRemoveTapped: {},
             displayPickerLabel: "Display:",
             availableDisplays: [],
+            displayPreviewImages: [:],
             selectedDisplayID: nil,
             hasCaptureRegion: false,
             noRegionPlaceholder: "Select a region first",
@@ -127,6 +134,8 @@ private struct AutoClickBlockPanelPreviewContainer: View {
             refreshDisplaysLabel: "Refresh list",
             onDisplaySelected: { _ in },
             onRefreshDisplays: {},
+            onDisplayPickerPresented: {},
+            onDisplayPickerDismissed: {},
             viewportTitle: "Viewport",
             viewportImage: nil,
             viewportPlaceholder: "Select…",

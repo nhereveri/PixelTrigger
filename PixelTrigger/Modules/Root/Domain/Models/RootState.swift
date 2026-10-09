@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 struct RootState {
@@ -9,6 +10,7 @@ struct RootState {
 
     var blocks: [AutoClickBlock] = [AutoClickBlock()]
     var availableDisplays: [DisplayOption] = []
+    var displayPreviewImages: [CGDirectDisplayID: CGImage] = [:]
 
     var isScreenRecordingAuthorized: Bool = true
     var isAccessibilityAuthorized: Bool = true

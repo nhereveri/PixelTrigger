@@ -1,3 +1,5 @@
+import Foundation
+
 enum RootConstants {
     static let shortcutLabel = "Start/stop shortcut:"
     static let changeShortcutButton = "Change..."
@@ -20,6 +22,7 @@ enum RootConstants {
     static let regionPositionFormat = "@ (%d, %d)"
     static let screenRecordingPermissionNeeded = "Screen Recording permission needed"
     static let displayNotFoundMessage = "That display isn't connected — select the region again"
+    static let captureInterruptedMessage = "Capture interrupted — reconnecting…"
 
     static let displayPickerLabel = "Display:"
     static let displayPickerRefreshLabel = "Refresh list"
@@ -51,11 +54,18 @@ enum RootConstants {
     ]
     static let accessibilityBannerTitle = "Accessibility access needed"
     static let accessibilityBannerIntro = "PixelTrigger listens for your start/stop shortcut and sends the matched key press system-wide."
-    static let accessibilityBannerSteps = [
-        "Click \"Open System Settings\" below.",
-        "Go to Privacy & Security → Accessibility.",
-        "Turn on the switch next to PixelTrigger."
-    ]
+    static var accessibilityBannerSteps: [String] {
+        [
+            "Click \"Open System Settings\" below.",
+            isGoldenGateOrLater ? accessibilityPaneStepGoldenGate : accessibilityPaneStepLegacy,
+            "Turn on the switch next to PixelTrigger."
+        ]
+    }
+    private static let accessibilityPaneStepGoldenGate = "Go to Privacy & Security → Device Control and Data Access (on macOS Golden Gate this pane replaced the one called Accessibility)."
+    private static let accessibilityPaneStepLegacy = "Go to Privacy & Security → Accessibility."
+    private static var isGoldenGateOrLater: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
     static let openSystemSettingsButton = "Open System Settings"
     static let recheckPermissionButton = "Recheck"
 }
