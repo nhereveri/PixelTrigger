@@ -177,9 +177,25 @@ final class ScreenCaptureStreamOutput: NSObject, SCStreamOutput, SCStreamDelegat
               status == .complete,
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
         var image: CGImage?
-        guard VTCreateCGImageFromCVPixelBuffer(pixelBuffer, options: nil, imageOut: &image) == noErr else {
+        guard VTCreateCGImageFromCVPixelBuffer(pixelBuffer, options: nil, imageOut: &image) == noErr,
+              let image else {
             return nil
         }
-        return image
+        return detachedCopy(of: image)
+    }
+
+    private nonisolated static func detachedCopy(of image: CGImage) -> CGImage? {
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: nil,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              ) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
     }
 }
