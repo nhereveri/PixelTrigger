@@ -31,9 +31,13 @@ enum RootConstants {
 
     static let iconRecordingPlaceholder = "…"
 
-    static let blockTitleFormat = "Autoclick block %d"
     static let addBlockButton = "Add block"
-    static let removeBlockButton = "Remove block"
+    static let removeBlockButton = "Remove"
+    static let removeBlockHelp = "Remove this block"
+    static let editBlockButton = "Edit"
+    static let doneEditingBlockButton = "Done"
+    static let editBlockHelp = "Show this block's display, repeat interval and match threshold"
+    static let blockSummaryFormat = "Every %d ms · Match ≥ %d%%"
 
     static let exportConfigButton = "Export configuration..."
     static let importConfigButton = "Import configuration..."

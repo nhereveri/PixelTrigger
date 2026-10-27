@@ -144,6 +144,11 @@ final class RootViewModel: ObservableObject {
         return "\(size)\n\(position)"
     }
 
+    func blockSummaryText(for block: AutoClickBlock) -> String {
+        let thresholdPercentage = Int((block.matchThreshold * 100).rounded())
+        return String(format: RootConstants.blockSummaryFormat, block.repeatIntervalMilliseconds, thresholdPercentage)
+    }
+
     func beginRegionSelection(for blockID: String) {
         guard !state.isActive else { return }
         refreshPermissionStatus()

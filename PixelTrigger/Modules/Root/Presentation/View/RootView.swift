@@ -5,8 +5,10 @@ struct RootView: View {
     @FocusState private var isMillisecondsFieldFocused: Bool
 
     @State private var isCollapsedToIndicator = false
+    @State private var editingBlockID: String?
 
-    private let windowPadding: CGFloat = 24
+    private let windowPadding: CGFloat = 20
+    private let sectionSpacing: CGFloat = 12
 
     var body: some View {
         Group {
@@ -17,12 +19,15 @@ struct RootView: View {
             }
         }
         .onChange(of: viewModel.state.isActive) { _, newValue in
+            if newValue {
+                editingBlockID = nil
+            }
             viewModel.setActive(newValue)
         }
     }
 
     private var extendedContent: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: sectionSpacing) {
             AutoClickIndicatorBox(
                 isActive: viewModel.state.isAutoClicking,
                 width: RootLayoutMetrics.indicatorWidth,
@@ -73,17 +78,34 @@ struct RootView: View {
                 }
             )
             .disabled(viewModel.state.isActive)
-            ActiveToggleRow(label: RootConstants.activeLabel, isOn: $viewModel.state.isActive)
-            ActiveToggleRow(label: RootConstants.collapseToIndicatorLabel, isOn: $isCollapsedToIndicator)
+            HStack(spacing: 32) {
+                ActiveToggleRow(label: RootConstants.activeLabel, isOn: $viewModel.state.isActive)
+                ActiveToggleRow(label: RootConstants.collapseToIndicatorLabel, isOn: $isCollapsedToIndicator)
+            }
 
-            VStack(alignment: .leading, spacing: 20) {
-                ForEach(Array(viewModel.state.blocks.enumerated()), id: \.element.id) { index, block in
+            Divider()
+
+            VStack(alignment: .leading, spacing: sectionSpacing) {
+                ForEach(viewModel.state.blocks) { block in
                     AutoClickBlockPanel(
-                        title: String(format: RootConstants.blockTitleFormat, index + 1),
+                        summaryText: viewModel.blockSummaryText(for: block),
                         isLocked: viewModel.state.isActive,
+                        isEditing: editingBlockID == block.id,
+                        editButtonTitle: RootConstants.editBlockButton,
+                        doneEditingButtonTitle: RootConstants.doneEditingBlockButton,
+                        editButtonHelp: RootConstants.editBlockHelp,
+                        onEditTapped: {
+                            isMillisecondsFieldFocused = false
+                            editingBlockID = editingBlockID == block.id ? nil : block.id
+                        },
                         canRemove: viewModel.state.blocks.count > 1,
                         removeButtonTitle: RootConstants.removeBlockButton,
+                        removeButtonHelp: RootConstants.removeBlockHelp,
                         onRemoveTapped: { [weak viewModel] in
+                            isMillisecondsFieldFocused = false
+                            if editingBlockID == block.id {
+                                editingBlockID = nil
+                            }
                             viewModel?.removeBlock(id: block.id)
                         },
                         displayPickerLabel: RootConstants.displayPickerLabel,
@@ -152,14 +174,7 @@ struct RootView: View {
                             }
                         )
                     )
-                    if block.id != viewModel.state.blocks.last?.id {
-                        Divider()
-                    }
-                }
-                if !viewModel.state.isActive {
-                    SecondaryButton(title: RootConstants.addBlockButton, action: { [weak viewModel] in
-                        viewModel?.addBlock()
-                    })
+                    Divider()
                 }
             }
 
@@ -168,25 +183,27 @@ struct RootView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
-            if !viewModel.state.isActive {
-                HStack {
+            HStack {
+                if !viewModel.state.isActive {
+                    SecondaryButton(title: RootConstants.addBlockButton, action: { [weak viewModel] in
+                        viewModel?.addBlock()
+                    })
                     SecondaryButton(title: RootConstants.exportConfigButton, action: { [weak viewModel] in
                         viewModel?.exportConfiguration()
                     })
                     SecondaryButton(title: RootConstants.importConfigButton, action: { [weak viewModel] in
                         isMillisecondsFieldFocused = false
+                        editingBlockID = nil
                         viewModel?.importConfiguration()
                     })
-                    Spacer()
                 }
+                ActionButtonRow(
+                    quitButtonTitle: RootConstants.quitButton,
+                    onQuitTapped: { [weak viewModel] in
+                        viewModel?.quit()
+                    }
+                )
             }
-
-            ActionButtonRow(
-                quitButtonTitle: RootConstants.quitButton,
-                onQuitTapped: { [weak viewModel] in
-                    viewModel?.quit()
-                }
-            )
         }
         .padding(windowPadding)
         .frame(width: RootLayoutMetrics.mainRowWidth + windowPadding * 2)

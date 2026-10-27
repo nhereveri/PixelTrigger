@@ -1,7 +1,7 @@
 import CoreGraphics
 import SwiftUI
 
-struct ViewportIconGalleryPanel: View {
+struct ViewportIconGalleryPanel<ViewportFooter: View, GalleryHeader: View>: View {
     let viewportTitle: String
     let viewportImage: CGImage?
     let viewportPlaceholder: String?
@@ -20,20 +20,31 @@ struct ViewportIconGalleryPanel: View {
     let onIconRightClicked: (String) -> Void
     let onIconDeleted: (String) -> Void
 
+    @ViewBuilder let viewportFooter: () -> ViewportFooter
+    @ViewBuilder let galleryHeader: () -> GalleryHeader
+
     var body: some View {
         HStack(alignment: .top, spacing: RootLayoutMetrics.previewRowSpacing) {
-            CapturePreviewPane(
-                title: viewportTitle,
-                image: viewportImage,
-                placeholder: viewportPlaceholder,
-                side: RootLayoutMetrics.previewBoxSide,
-                isEnabled: !isViewportLocked,
-                onTap: onViewportTapped
-            )
+            VStack(spacing: 6) {
+                CapturePreviewPane(
+                    title: viewportTitle,
+                    image: viewportImage,
+                    placeholder: viewportPlaceholder,
+                    side: RootLayoutMetrics.previewBoxSide,
+                    isEnabled: !isViewportLocked,
+                    onTap: onViewportTapped
+                )
+                viewportFooter()
+            }
+            .frame(width: RootLayoutMetrics.previewBoxSide)
             VStack(alignment: .leading, spacing: 6) {
                 Text(" ")
                     .font(.caption)
                     .opacity(0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .leading) {
+                        galleryHeader()
+                    }
                 IconGalleryPanel(
                     capturedIcons: capturedIcons,
                     iconSide: iconSide,
@@ -49,6 +60,7 @@ struct ViewportIconGalleryPanel: View {
                 )
                 .frame(width: RootLayoutMetrics.iconGalleryRowWidth, alignment: .leading)
             }
+            .frame(width: RootLayoutMetrics.iconGalleryRowWidth, alignment: .leading)
         }
     }
 }
@@ -70,7 +82,9 @@ struct ViewportIconGalleryPanel: View {
         onAddTapped: {},
         onIconTapped: { _ in },
         onIconRightClicked: { _ in },
-        onIconDeleted: { _ in }
+        onIconDeleted: { _ in },
+        viewportFooter: { EmptyView() },
+        galleryHeader: { EmptyView() }
     )
     .padding()
 }
