@@ -65,7 +65,7 @@ The app shows a banner with a shortcut to the right System Settings pane when ei
 ## Building
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/nhereveri/PixelTrigger.git
 cd PixelTrigger
 open PixelTrigger.xcodeproj
 ```
