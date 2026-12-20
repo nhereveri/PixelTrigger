@@ -7,12 +7,8 @@ PixelTrigger is a native macOS app that watches a small square region of your sc
 It is not tied to any particular game or application. Anything that shows a recognizable visual state in a fixed spot can drive it: a cooldown icon lighting up in a game, a buff or debuff appearing, a button changing color, a status indicator in a tool, a progress marker in a long-running app. If you can see it, PixelTrigger can react to it.
 
 <p align="center">
-  <video src="sample.mov" controls muted loop width="320">
-    Your viewer does not support embedded video. See <a href="sample.mov">sample.mov</a>.
-  </video>
+  <img src="sample.png" alt="PixelTrigger preview" width="320">
 </p>
-
-<p align="center"><sub>Preview: <a href="sample.mov">sample.mov</a></sub></p>
 
 ## How it works
 
