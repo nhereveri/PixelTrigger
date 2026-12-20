@@ -9,6 +9,7 @@ enum ScreenCaptureStreamError: Error, Equatable {
 protocol ScreenCaptureStreamServiceProtocol {
     func startStreaming(
         region: CaptureRegion,
+        frameIntervalMilliseconds: Int,
         onFrame: @escaping @MainActor (CGImage) -> Void,
         onError: @escaping @MainActor (Error) -> Void
     )

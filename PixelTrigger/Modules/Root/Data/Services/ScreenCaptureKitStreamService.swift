@@ -17,6 +17,7 @@ final class ScreenCaptureKitStreamService: ScreenCaptureStreamServiceProtocol {
 
     func startStreaming(
         region: CaptureRegion,
+        frameIntervalMilliseconds: Int,
         onFrame: @escaping @MainActor (CGImage) -> Void,
         onError: @escaping @MainActor (Error) -> Void
     ) {
@@ -26,7 +27,12 @@ final class ScreenCaptureKitStreamService: ScreenCaptureStreamServiceProtocol {
             reason: "Live screen region capture"
         )
         supervisorTask = Task {
-            await Self.supervise(region: region, onFrame: onFrame, onError: onError)
+            await Self.supervise(
+                region: region,
+                frameIntervalMilliseconds: frameIntervalMilliseconds,
+                onFrame: onFrame,
+                onError: onError
+            )
         }
     }
 
@@ -41,13 +47,18 @@ final class ScreenCaptureKitStreamService: ScreenCaptureStreamServiceProtocol {
 
     private nonisolated static func supervise(
         region: CaptureRegion,
+        frameIntervalMilliseconds: Int,
         onFrame: @escaping @MainActor (CGImage) -> Void,
         onError: @escaping @MainActor (Error) -> Void
     ) async {
         var retryMilliseconds = 250
         while !Task.isCancelled {
             do {
-                try await runStream(region: region, onFrame: onFrame)
+                try await runStream(
+                    region: region,
+                    frameIntervalMilliseconds: frameIntervalMilliseconds,
+                    onFrame: onFrame
+                )
                 return
             } catch {
                 guard !Task.isCancelled else { return }
@@ -61,6 +72,7 @@ final class ScreenCaptureKitStreamService: ScreenCaptureStreamServiceProtocol {
 
     private nonisolated static func runStream(
         region: CaptureRegion,
+        frameIntervalMilliseconds: Int,
         onFrame: @escaping @MainActor (CGImage) -> Void
     ) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(
@@ -88,7 +100,7 @@ final class ScreenCaptureKitStreamService: ScreenCaptureStreamServiceProtocol {
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.colorSpaceName = CGColorSpace.sRGB
         configuration.queueDepth = 3
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 50)
+        configuration.minimumFrameInterval = CMTime(value: Int64(max(frameIntervalMilliseconds, 1)), timescale: 1000)
 
         let output = ScreenCaptureStreamOutput()
         let stream = SCStream(

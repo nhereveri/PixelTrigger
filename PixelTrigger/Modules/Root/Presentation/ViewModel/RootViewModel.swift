@@ -21,6 +21,12 @@ final class RootViewModel: ObservableObject {
     private let autoClickEngineServiceFactory: () -> AutoClickEngineServiceProtocol
     private var streamServicesByBlockID: [String: ScreenCaptureStreamServiceProtocol] = [:]
     private var autoClickEnginesByBlockID: [String: AutoClickEngineServiceProtocol] = [:]
+    private var latestFramesByBlockID: [String: CGImage] = [:]
+    private var lastPreviewPublishByBlockID: [String: ContinuousClock.Instant] = [:]
+    private var pendingPreviewFlushByBlockID: [String: Task<Void, Never>] = [:]
+
+    private static let previewPublishInterval: Duration = .milliseconds(100)
+    private static let minimumFrameIntervalMilliseconds = 33
 
     init(
         state: RootState = RootState(),
@@ -157,7 +163,7 @@ final class RootViewModel: ObservableObject {
                 guard let self, let index = self.state.blocks.firstIndex(where: { $0.id == blockID }) else { return }
                 self.state.blocks[index].captureRegion = region
                 self.state.blocks[index].captureErrorMessage = nil
-                self.state.blocks[index].viewportPreviewImage = nil
+                self.clearPreview(at: index, blockID: blockID)
                 self.persistSettings()
                 self.startViewportStreaming(for: blockID, region: region)
             },
@@ -165,15 +171,55 @@ final class RootViewModel: ObservableObject {
         )
     }
 
+    private static func frameIntervalMilliseconds(forRepeatInterval repeatInterval: Int) -> Int {
+        max(repeatInterval / 2, minimumFrameIntervalMilliseconds)
+    }
+
+    private func clearPreview(at index: Int, blockID: String) {
+        pendingPreviewFlushByBlockID[blockID]?.cancel()
+        pendingPreviewFlushByBlockID.removeValue(forKey: blockID)
+        latestFramesByBlockID.removeValue(forKey: blockID)
+        lastPreviewPublishByBlockID.removeValue(forKey: blockID)
+        state.blocks[index].viewportPreviewImage = nil
+    }
+
+    private func publishPreviewIfDue(_ image: CGImage, at index: Int, blockID: String) {
+        let now = ContinuousClock.now
+        if state.blocks[index].viewportPreviewImage == nil
+            || lastPreviewPublishByBlockID[blockID].map({ now - $0 >= Self.previewPublishInterval }) ?? true {
+            pendingPreviewFlushByBlockID[blockID]?.cancel()
+            pendingPreviewFlushByBlockID.removeValue(forKey: blockID)
+            lastPreviewPublishByBlockID[blockID] = now
+            state.blocks[index].viewportPreviewImage = image
+            return
+        }
+        guard pendingPreviewFlushByBlockID[blockID] == nil else { return }
+        pendingPreviewFlushByBlockID[blockID] = Task { [weak self] in
+            try? await Task.sleep(for: Self.previewPublishInterval)
+            guard let self, !Task.isCancelled else { return }
+            self.pendingPreviewFlushByBlockID.removeValue(forKey: blockID)
+            guard let latest = self.latestFramesByBlockID[blockID],
+                  let currentIndex = self.state.blocks.firstIndex(where: { $0.id == blockID }) else { return }
+            self.lastPreviewPublishByBlockID[blockID] = ContinuousClock.now
+            self.state.blocks[currentIndex].viewportPreviewImage = latest
+        }
+    }
+
     private func startViewportStreaming(for blockID: String, region: CaptureRegion) {
+        let repeatInterval = state.blocks.first(where: { $0.id == blockID })?.repeatIntervalMilliseconds
+            ?? RootState.repeatIntervalRange.lowerBound
         streamService(for: blockID).startStreaming(
             region: region,
+            frameIntervalMilliseconds: Self.frameIntervalMilliseconds(forRepeatInterval: repeatInterval),
             onFrame: { [weak self] image in
                 guard let self,
                       let index = self.state.blocks.firstIndex(where: { $0.id == blockID }),
                       self.state.blocks[index].captureRegion == region else { return }
-                self.state.blocks[index].viewportPreviewImage = image
-                self.state.blocks[index].captureErrorMessage = nil
+                self.latestFramesByBlockID[blockID] = image
+                self.publishPreviewIfDue(image, at: index, blockID: blockID)
+                if self.state.blocks[index].captureErrorMessage != nil {
+                    self.state.blocks[index].captureErrorMessage = nil
+                }
                 self.evaluateIconMatch(for: blockID, viewportImage: image)
             },
             onError: { [weak self] error in
@@ -181,8 +227,7 @@ final class RootViewModel: ObservableObject {
                       let index = self.state.blocks.firstIndex(where: { $0.id == blockID }),
                       self.state.blocks[index].captureRegion == region else { return }
                 self.state.blocks[index].captureErrorMessage = Self.captureErrorMessage(for: error)
-                self.state.blocks[index].matchedIconID = nil
-                self.state.blocks[index].activeKeyCombo = nil
+                self.applyMatch(iconID: nil, keyCombo: nil, at: index)
             }
         )
     }
@@ -245,7 +290,7 @@ final class RootViewModel: ObservableObject {
         )
         state.blocks[index].captureRegion = updatedRegion
         state.blocks[index].captureErrorMessage = nil
-        state.blocks[index].viewportPreviewImage = nil
+        clearPreview(at: index, blockID: blockID)
         persistSettings()
         startViewportStreaming(for: blockID, region: updatedRegion)
     }
@@ -255,12 +300,20 @@ final class RootViewModel: ObservableObject {
         let candidates = state.blocks[index].capturedIcons.map { IconMatchCandidate(id: $0.id, image: $0.image) }
         guard let result = iconMatchService.bestMatch(for: viewportImage, among: candidates),
               result.similarity >= state.blocks[index].matchThreshold else {
-            state.blocks[index].matchedIconID = nil
-            state.blocks[index].activeKeyCombo = nil
+            applyMatch(iconID: nil, keyCombo: nil, at: index)
             return
         }
-        state.blocks[index].matchedIconID = result.candidate.id
-        state.blocks[index].activeKeyCombo = state.blocks[index].capturedIcons.first(where: { $0.id == result.candidate.id })?.keyBinding
+        let keyCombo = state.blocks[index].capturedIcons.first(where: { $0.id == result.candidate.id })?.keyBinding
+        applyMatch(iconID: result.candidate.id, keyCombo: keyCombo, at: index)
+    }
+
+    private func applyMatch(iconID: String?, keyCombo: KeyCombo?, at index: Int) {
+        if state.blocks[index].matchedIconID != iconID {
+            state.blocks[index].matchedIconID = iconID
+        }
+        if state.blocks[index].activeKeyCombo != keyCombo {
+            state.blocks[index].activeKeyCombo = keyCombo
+        }
     }
 
     func updateMatchThreshold(_ threshold: Double, for blockID: String) {
@@ -272,7 +325,7 @@ final class RootViewModel: ObservableObject {
     func captureNewIcon(for blockID: String) {
         guard !state.isActive,
               let index = state.blocks.firstIndex(where: { $0.id == blockID }),
-              let image = state.blocks[index].viewportPreviewImage else { return }
+              let image = latestFramesByBlockID[blockID] ?? state.blocks[index].viewportPreviewImage else { return }
         let icon = CapturedIcon(id: UUID().uuidString, image: image, keyBinding: nil)
         state.blocks[index].capturedIcons.append(icon)
         persistSettings()
@@ -339,8 +392,13 @@ final class RootViewModel: ObservableObject {
 
     func updateRepeatInterval(milliseconds: Int, for blockID: String) {
         guard !state.isActive, let index = state.blocks.firstIndex(where: { $0.id == blockID }) else { return }
+        let previousInterval = state.blocks[index].repeatIntervalMilliseconds
         state.blocks[index].repeatIntervalMilliseconds = Self.clamped(milliseconds, to: RootState.repeatIntervalRange)
         persistSettings()
+        if state.blocks[index].repeatIntervalMilliseconds != previousInterval,
+           let region = state.blocks[index].captureRegion {
+            startViewportStreaming(for: blockID, region: region)
+        }
         guard state.isAutoClicking else { return }
         startAutoClickEngine(for: blockID)
     }
@@ -362,6 +420,7 @@ final class RootViewModel: ObservableObject {
         streamServicesByBlockID.removeValue(forKey: id)
         autoClickEnginesByBlockID[id]?.stop()
         autoClickEnginesByBlockID.removeValue(forKey: id)
+        clearPreview(at: index, blockID: id)
         state.blocks.remove(at: index)
         persistSettings()
     }
@@ -460,6 +519,10 @@ final class RootViewModel: ObservableObject {
         }
         streamServicesByBlockID.removeAll()
         autoClickEnginesByBlockID.removeAll()
+        for task in pendingPreviewFlushByBlockID.values { task.cancel() }
+        pendingPreviewFlushByBlockID.removeAll()
+        latestFramesByBlockID.removeAll()
+        lastPreviewPublishByBlockID.removeAll()
 
         state.shortcut = imported.shortcut
         state.blocks = Self.blocks(from: imported.blocks)
