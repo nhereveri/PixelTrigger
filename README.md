@@ -53,9 +53,27 @@ You do not need the full interface open while using it. Enable **collapse to ind
 
 Your blocks, regions, images, keys and thresholds are stored automatically between launches. You can also export a configuration to a JSON file and import it later, which is useful for keeping a setup per game or app, or for sharing one.
 
+## Download
+
+Get the latest `PixelTrigger.zip` from the [Releases page](https://github.com/nhereveri/PixelTrigger/releases/latest). It is a universal build that runs on Apple Silicon and Intel Macs.
+
+The app is not notarized by Apple, so macOS will block it the first time you open it. To allow it:
+
+1. Unzip `PixelTrigger.zip` and move `PixelTrigger.app` to your `Applications` folder.
+2. Open it. macOS will say it cannot verify the app. Dismiss the message.
+3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to PixelTrigger, then confirm.
+
+Prefer the Terminal? This removes the download quarantine flag instead:
+
+```bash
+xattr -cr /Applications/PixelTrigger.app
+```
+
+On first launch, grant **Screen Recording** and **Accessibility** in System Settings → Privacy & Security, then relaunch the app. Because the app is not signed with an Apple Developer ID, macOS may ask for these permissions again after you update to a new version. If PixelTrigger stops working after an update, remove it from both lists and add it again.
+
 ## Requirements
 
-- macOS 26.5 or later (Apple Silicon or Intel build target as configured in Xcode)
+- macOS 26.5 or later, on Apple Silicon or Intel (universal build)
 - Xcode to build from source
 - **Screen Recording** permission, so PixelTrigger can see the viewport
 - **Accessibility** permission, so PixelTrigger can emit keystrokes and listen for its global shortcut
